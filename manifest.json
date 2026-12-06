@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "id": "lacuna.gametime",
+  "name": "GameTime",
+  "version": "1.0.0",
+  "author": "Lacuna Research",
+  "description": "When your NBA team plays next, the live score during the game, and the last result, in the Omarchy bar. Checks ESPN's public schedule every 30 minutes, and every minute during a game; turn auto refresh off to check only on click.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "GameTime",
+    "description": "Next game, live score and last result for an NBA team",
+    "category": "Info",
+    "aliases": [
+      "gametime",
+      "game time",
+      "sports",
+      "nba",
+      "basketball",
+      "schedule",
+      "scores"
+    ],
+    "allowMultiple": true,
+    "defaultSection": "center",
+    "defaults": {
+      "team": "sa",
+      "autoRefresh": true,
+      "refreshMinutes": 30
+    },
+    "schema": [
+      {
+        "key": "team",
+        "type": "string",
+        "label": "Team (ESPN abbreviation: sa, lal, bos, gs…)",
+        "defaultValue": "sa"
+      },
+      {
+        "key": "autoRefresh",
+        "type": "boolean",
+        "label": "Check ESPN for updates in the background",
+        "defaultValue": true
+      },
+      {
+        "key": "refreshMinutes",
+        "type": "integer",
+        "label": "Minutes between checks outside game time",
+        "min": 5,
+        "max": 240,
+        "step": 5,
+        "defaultValue": 30
+      }
+    ]
+  },
+  "license": "MIT",
+  "homepage": "https://github.com/Lacuna-Research/gametime"
+}
