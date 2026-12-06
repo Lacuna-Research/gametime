@@ -25,5 +25,16 @@
   "result.win": "W %1–%2",
   "result.loss": "L %1–%2",
   "link.website": "LacunaResearch.com",
-  "link.github": "GitHub"
+  "link.github": "GitHub",
+  "tab.preview": "Game Preview",
+  "tab.settings": "Settings",
+  "settings.team": "Team",
+  "settings.autoRefresh": "Check in the background",
+  "settings.autoRefresh.description": "Every minute during a game. Off: only when you open this card or middle-click.",
+  "settings.interval": "Between games, check every",
+  "settings.minutes": {
+    "one": "%1 minute",
+    "other": "%1 minutes"
+  },
+  "settings.note": "Applies to every GameTime widget on the bar."
 }

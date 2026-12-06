@@ -170,3 +170,61 @@ function dayOffset(time, now) {
   var db = new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime()
   return Math.round((da - db) / 86400000)
 }
+
+// Every NBA team, as [ESPN abbreviation, name], sorted by name: the Settings
+// tab's team list. Team names are proper nouns and stay untranslated.
+var TEAMS = [
+  ["atl", "Atlanta Hawks"],
+  ["bos", "Boston Celtics"],
+  ["bkn", "Brooklyn Nets"],
+  ["cha", "Charlotte Hornets"],
+  ["chi", "Chicago Bulls"],
+  ["cle", "Cleveland Cavaliers"],
+  ["dal", "Dallas Mavericks"],
+  ["den", "Denver Nuggets"],
+  ["det", "Detroit Pistons"],
+  ["gs", "Golden State Warriors"],
+  ["hou", "Houston Rockets"],
+  ["ind", "Indiana Pacers"],
+  ["lac", "LA Clippers"],
+  ["lal", "Los Angeles Lakers"],
+  ["mem", "Memphis Grizzlies"],
+  ["mia", "Miami Heat"],
+  ["mil", "Milwaukee Bucks"],
+  ["min", "Minnesota Timberwolves"],
+  ["no", "New Orleans Pelicans"],
+  ["ny", "New York Knicks"],
+  ["okc", "Oklahoma City Thunder"],
+  ["orl", "Orlando Magic"],
+  ["phi", "Philadelphia 76ers"],
+  ["phx", "Phoenix Suns"],
+  ["por", "Portland Trail Blazers"],
+  ["sac", "Sacramento Kings"],
+  ["sa", "San Antonio Spurs"],
+  ["tor", "Toronto Raptors"],
+  ["utah", "Utah Jazz"],
+  ["wsh", "Washington Wizards"]
+]
+
+// Dropdown options for the team list. A team set by hand that isn't in the
+// list (ESPN renames one) is kept as an extra option so it still shows.
+function teamOptions(current) {
+  var out = TEAMS.map(function(t) { return { value: t[0], label: t[1] } })
+  if (validTeam(current) && !TEAMS.some(function(t) { return t[0] === current }))
+    out.push({ value: current, label: current.toUpperCase() })
+  return out
+}
+
+// The background-check intervals offered in Settings, with the current one
+// added if it was set by hand to something else (5–240).
+var INTERVALS = [5, 10, 15, 30, 60, 120, 240]
+
+function intervalOptions(current) {
+  var list = INTERVALS.slice()
+  var n = parseInt(current, 10)
+  if (isFinite(n) && n >= 5 && n <= 240 && list.indexOf(n) < 0) {
+    list.push(n)
+    list.sort(function(a, b) { return a - b })
+  }
+  return list
+}

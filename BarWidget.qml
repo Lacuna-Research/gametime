@@ -6,7 +6,8 @@ import qs.Ui
 import "Model.js" as Model
 
 // GameTime: when the team plays next, the live score while it plays, and the
-// last result. Left click opens the schedule card, middle click refreshes.
+// last result. Left click opens the card on Game Preview, right click on
+// Settings, middle click refreshes.
 BarWidget {
   id: root
   moduleName: "lacuna.gametime"
@@ -25,6 +26,7 @@ BarWidget {
   property real updatedAt: 0
   property real scheduleAt: 0
   property bool popupOpen: false
+  property string tab: "preview"   // "preview" or "settings"
 
   readonly property var game: info ? info.next : null
   readonly property bool live: !!game && game.state === "in"
@@ -34,6 +36,30 @@ BarWidget {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   function close() { popupOpen = false }
+
+  // `omarchy-shell shell summon lacuna.gametime` (an Omarchy menu entry, say)
+  // opens the card on Settings.
+  readonly property bool opened: popupOpen
+  function open() { tab = "settings"; popupOpen = true }
+
+  // Opens the card on `which`, or closes it if it's already showing that tab.
+  function openTab(which) {
+    if (popupOpen && tab === which) { popupOpen = false; return }
+    tab = which
+    popupOpen = true
+  }
+
+  // Writes one setting to this widget's entry in shell.json. Applied here
+  // first so the card changes on the click itself; the write comes back
+  // through the bar as the same value.
+  function setOption(key, value) {
+    var entry = { id: moduleName }
+    for (var k in root.settings) if (k !== "id") entry[k] = root.settings[k]
+    entry[key] = value
+    root.settings = entry
+    if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
+      root.bar.shell.updateEntryInline(moduleName, entry)
+  }
 
   function refresh() {
     now = Date.now()
@@ -170,7 +196,7 @@ BarWidget {
     tooltipText: root.info && !root.popupOpen ? strings.t("tooltip").arg(root.info.name) : ""
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.MiddleButton) { root.refresh(); if (root.popupOpen) root.refreshSchedule() }
-      else root.popupOpen = !root.popupOpen
+      else root.openTab(mouseButton === Qt.RightButton ? "settings" : "preview")
     }
   }
 
@@ -199,12 +225,40 @@ BarWidget {
     owner: root
     open: root.popupOpen
     contentWidth: popup.fittedContentWidth(Style.space(300))
-    contentHeight: popup.fittedContentHeight(column.implicitHeight)
+    // The team list opens inside the card's window, so the card grows while
+    // it's open to give the list room below the dropdown.
+    contentHeight: popup.fittedContentHeight(column.implicitHeight + listRoom)
+    readonly property real listRoom: teamDropdown.popupOpen
+      ? Math.max(0, Style.spacing.popupRowHeight * 8 + Style.spacing.labelGap * 7 + Style.space(16)
+                    - teamBelow.implicitHeight - footer.implicitHeight - column.spacing * 2)
+      : 0
 
     Column {
       id: column
       width: parent.width
       spacing: Style.space(4)
+
+      ButtonGroup {
+        id: tabs
+        anchors.horizontalCenter: parent.horizontalCenter
+        bottomPadding: Style.space(6)
+        focusable: false
+        options: [
+          { value: "preview", label: strings.t("tab.preview") },
+          { value: "settings", label: strings.t("tab.settings") }
+        ]
+        value: root.tab
+        foreground: Commons.Color.popups.text
+        background: Commons.Color.popups.background
+        onChanged: function(v) { root.tab = v }
+      }
+
+      // ---- Game Preview
+      Column {
+        id: previewTab
+        visible: root.tab === "preview"
+        width: parent.width
+        spacing: Style.space(4)
 
       Label {
         text: root.info ? root.info.name : strings.t("bar.loading")
@@ -319,9 +373,96 @@ BarWidget {
         opacity: 0.5
         text: strings.t("popup.updated").arg(root.timeText(root.updatedAt))
       }
+      }
+
+      // ---- Settings
+      Column {
+        id: settingsTab
+        visible: root.tab === "settings"
+        width: parent.width
+        spacing: Style.space(4)
+
+        Heading { topPadding: 0; text: strings.t("settings.team") }
+        Dropdown {
+          id: teamDropdown
+          width: parent.width
+          showLabel: false
+          label: strings.t("settings.team")
+          options: Model.teamOptions(root.team)
+          value: root.team
+          onChanged: function(v) { if (Model.validTeam(v) && v !== root.team) root.setOption("team", v) }
+        }
+
+        Column {
+          id: teamBelow
+          width: parent.width
+          spacing: Style.space(4)
+
+          Item {
+            width: parent.width
+            height: autoText.implicitHeight + Style.space(16)
+            Column {
+              id: autoText
+              anchors.left: parent.left
+              anchors.right: autoSwitch.left
+              anchors.rightMargin: Style.space(12)
+              anchors.verticalCenter: parent.verticalCenter
+              Label { text: strings.t("settings.autoRefresh") }
+              Label {
+                text: strings.t("settings.autoRefresh.description")
+                font.pixelSize: Style.font.caption
+                opacity: 0.6
+              }
+            }
+            ToggleSwitch {
+              id: autoSwitch
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              checked: root.autoRefresh
+              onToggled: root.setOption("autoRefresh", !root.autoRefresh)
+            }
+          }
+
+          Item {
+            width: parent.width
+            height: Math.max(intervalLabel.implicitHeight, intervalDropdown.implicitHeight)
+            opacity: root.autoRefresh ? 1 : 0.4
+            enabled: root.autoRefresh
+            Label {
+              id: intervalLabel
+              anchors.left: parent.left
+              anchors.right: intervalDropdown.left
+              anchors.rightMargin: Style.space(12)
+              anchors.verticalCenter: parent.verticalCenter
+              text: strings.t("settings.interval")
+            }
+            Dropdown {
+              id: intervalDropdown
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              width: Style.space(120)
+              showLabel: false
+              label: strings.t("settings.interval")
+              options: Model.intervalOptions(root.refreshMinutes).map(function(n) {
+                return { value: String(n), label: strings.tn("settings.minutes", n).arg(Commons.I18n.formatNumber(n)) }
+              })
+              value: String(root.refreshMinutes)
+              onChanged: function(v) { root.setOption("refreshMinutes", parseInt(v, 10)) }
+            }
+          }
+
+          Label {
+            topPadding: Style.space(4)
+            font.pixelSize: Style.font.caption
+            opacity: 0.5
+            text: strings.t("settings.note")
+          }
+        }
+      }
 
       // Who makes it, and where the code lives.
       Row {
+        id: footer
         anchors.horizontalCenter: parent.horizontalCenter
         topPadding: Style.space(6)
         spacing: Style.space(14)

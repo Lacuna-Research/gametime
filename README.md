@@ -8,8 +8,14 @@ the live score while it's on, and the result once it's over:
 - **During a game**: `SA 54–49 MEM · Q3 4:12`, highlighted.
 - **After a game**: `W 112–104 @ MEM` for a few hours.
 
-Left-click it for a card with the team's record and standing, where to watch,
-the arena, the next few games and the last result. Middle-click refreshes.
+Click it for a card with two tabs:
+
+- **Game Preview** (left-click): the team's record and standing, where to
+  watch, the arena, the next few games and the last result.
+- **Settings** (right-click): pick the team from a list of all 30, turn
+  background checks on or off, and choose how often it checks between games.
+
+Middle-click refreshes.
 
 ## Install
 
@@ -19,9 +25,9 @@ omarchy plugin add https://github.com/Lacuna-Research/gametime --enable
 
 ## Settings
 
-It follows the San Antonio Spurs until you pick another team. Settings are
-stored in the widget's entry in `~/.config/omarchy/shell.json`, and can be set
-from a terminal:
+It follows the San Antonio Spurs until you pick another team in the Settings
+tab. Settings are stored in the widget's entry in `~/.config/omarchy/shell.json`,
+and can be set from a terminal too:
 
 ```bash
 omarchy bar set lacuna.gametime team lal
@@ -38,8 +44,21 @@ omarchy bar set lacuna.gametime refreshMinutes 60 --json
 - **refreshMinutes**: minutes between checks outside game time, 5–240
   (default 30).
 
-More than one team? Put the widget on the bar again; each copy has its own
-settings.
+More than one team? Put the widget on the bar again and set each copy's team
+by its place on the bar (`--index` counts from 0 within the section):
+
+```bash
+omarchy bar set lacuna.gametime team lal --section centerEnd --index 3
+```
+
+The Settings tab changes every GameTime widget on the bar at once.
+
+`omarchy-shell shell summon lacuna.gametime` opens the card on Settings, for a
+keybinding or an Omarchy menu entry:
+
+```jsonc
+"appearance.top-bar.indicators.gametime": {"icon":"󰠆","label":"GameTime","description":"Pick your NBA team","action":"omarchy-shell shell summon lacuna.gametime"}
+```
 
 ## How it works
 

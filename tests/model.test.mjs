@@ -7,8 +7,8 @@ import assert from "node:assert/strict"
 
 const src = readFileSync(new URL("../Model.js", import.meta.url), "utf8").replace(/^\.pragma.*$/m, "")
 const M = {}
-vm.runInNewContext(src + "\nthis.M = { plain, validTeam, teamUrl, scheduleUrl, score, parseEvent, parseTeam, parseSchedule, pollMs, dayOffset }", M)
-const { plain, validTeam, teamUrl, parseEvent, parseTeam, parseSchedule, pollMs } = M.M
+vm.runInNewContext(src + "\nthis.M = { plain, validTeam, teamUrl, scheduleUrl, score, parseEvent, parseTeam, parseSchedule, pollMs, dayOffset, TEAMS, teamOptions, intervalOptions }", M)
+const { plain, validTeam, teamUrl, parseEvent, parseTeam, parseSchedule, pollMs, TEAMS, teamOptions, intervalOptions } = M.M
 
 let passed = 0
 function test(name, fn) { fn(); passed++; console.log("ok", name) }
@@ -109,6 +109,31 @@ test("polls every minute in-game, wakes for tip-off, otherwise idles", () => {
   assert.equal(pollMs({ state: "pre", time: t }, t - 20 * 60000, 30), 10 * 60000)
   assert.equal(pollMs({ state: "pre", time: t }, t - 5 * 86400000, 30), 30 * 60000)
   assert.equal(pollMs(null, t, 30), 30 * 60000)
+})
+
+test("team list has all 30 teams, valid and unique", () => {
+  assert.equal(TEAMS.length, 30)
+  assert.equal(new Set(TEAMS.map(t => t[0])).size, 30)
+  for (const [abbr, name] of TEAMS) {
+    assert.ok(validTeam(abbr), abbr)
+    assert.equal(plain(name), name)
+  }
+})
+
+test("team options keep a hand-set team, and drop invalid ones", () => {
+  assert.equal(teamOptions("sa").length, 30)
+  assert.equal(teamOptions("sa").find(o => o.value === "sa").label, "San Antonio Spurs")
+  const extra = teamOptions("xyz")
+  assert.equal(extra.length, 31)
+  assert.deepEqual({ ...extra[30] }, { value: "xyz", label: "XYZ" })
+  assert.equal(teamOptions("<b>").length, 30)
+})
+
+test("interval options include a hand-set value in range", () => {
+  assert.deepEqual([...intervalOptions(30)], [5, 10, 15, 30, 60, 120, 240])
+  assert.deepEqual([...intervalOptions(45)], [5, 10, 15, 30, 45, 60, 120, 240])
+  assert.deepEqual([...intervalOptions(999)], [5, 10, 15, 30, 60, 120, 240])
+  assert.deepEqual([...intervalOptions("junk")], [5, 10, 15, 30, 60, 120, 240])
 })
 
 console.log(`\n${passed} passed`)
