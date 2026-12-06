@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "lacuna.gametime",
   "name": "GameTime",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Lacuna Research",
   "description": "When your NBA team plays next, the live score during the game, and the last result, in the Omarchy bar. Checks ESPN's public schedule every 30 minutes, and every minute during a game; turn auto refresh off to check only on click.",
   "kinds": [
