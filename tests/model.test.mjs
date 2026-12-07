@@ -13,10 +13,10 @@ const M = { Teams: Teams.T }
 vm.runInNewContext(read("Model.js") + `
 this.M = { LEAGUES, league, validLeague, plain, validTeam, teamUrl, scheduleUrl, conferences, conferenceOf,
            teamList, teamName, teamOptions, intervalOptions, score, abbr, parseEvent, parseTeam, parseSchedule,
-           pollMs, dayOffset, logoUrl, logoFile, dueNotice, entryJson, locateEntry }`, M)
+           pollMs, dayOffset, logoUrl, logoName, logoFile, dueNotice, entryJson, locateEntry }`, M)
 const { LEAGUES, validLeague, plain, validTeam, teamUrl, scheduleUrl, conferences, conferenceOf, teamList, teamName,
         teamOptions, intervalOptions, abbr, parseEvent, parseTeam, parseSchedule, pollMs,
-        logoUrl, logoFile, dueNotice, entryJson, locateEntry } = M.M
+        logoUrl, logoName, logoFile, dueNotice, entryJson, locateEntry } = M.M
 
 let passed = 0
 function test(name, fn) { fn(); passed++; console.log("ok", name) }
@@ -259,6 +259,13 @@ test("logo cache path is built only from checked parts", () => {
   assert.equal(logoFile("relative", "nba", "sa"), "")
   assert.equal(logoFile("/c", "../nba", "sa"), "")
   assert.equal(logoFile("/c", "nba", "../sa"), "")
+})
+
+test("logo name matches what fetch-logo.sh accepts", () => {
+  assert.equal(logoName("nba", "sa"), "nba-sa.png")
+  assert.equal(logoName("cbb", "2305"), "cbb-2305.png")
+  assert.equal(logoName("nba", "../sa"), "")
+  assert.equal(logoName("xfl", "sa"), "")
 })
 
 // --- notifications ----------------------------------------------------------

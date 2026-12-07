@@ -201,17 +201,22 @@ BarWidget {
     if (!file) return
     logoProc.file = file
     logoProc.key = requestKey
-    logoProc.command = ["curl", "-fsS", "--max-time", "10", "--max-filesize", "300000", "-A", "omarchy-gametime",
-                        "--create-dirs", "-o", file, info.logo]
+    logoProc.command = ["bash", fetchLogoScript, cacheDir, Model.logoName(league, team), info.logo]
     logoProc.running = true
   }
 
+  readonly property string fetchLogoScript:
+    decodeURIComponent(Qt.resolvedUrl("fetch-logo.sh").toString().replace(/^file:\/\//, ""))
+
+  // The notification goes out without a logo when this fails.
   Process {
     id: logoProc
     property string file: ""
     property string key: ""
+    stderr: StdioCollector { id: logoErr; waitForEnd: true }
     onExited: function(code) {
-      if (code === 0 && key === root.requestKey) root.logoPath = file
+      if (code !== 0) console.warn("GameTime: " + String(logoErr.text || "").trim())
+      else if (key === root.requestKey) root.logoPath = file
     }
   }
 

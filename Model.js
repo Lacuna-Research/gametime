@@ -317,10 +317,18 @@ function logoUrl(logos) {
   return best
 }
 
-// Where a team's logo is cached: one file per league and team.
+// The cached logo's file name, one per league and team. fetch-logo.sh writes
+// it into <cacheDir>/omarchy-gametime/logos/.
+function logoName(leagueId, team) {
+  if (!validLeague(leagueId) || !validTeam(team)) return ""
+  return leagueId + "-" + team + ".png"
+}
+
+// Where a team's logo is cached.
 function logoFile(cacheDir, leagueId, team) {
-  if (!cacheDir || cacheDir.charAt(0) !== "/" || !validLeague(leagueId) || !validTeam(team)) return ""
-  return cacheDir.replace(/\/+$/, "") + "/omarchy-gametime/logos/" + leagueId + "-" + team + ".png"
+  var name = logoName(leagueId, team)
+  if (!cacheDir || cacheDir.charAt(0) !== "/" || !name) return ""
+  return cacheDir.replace(/\/+$/, "") + "/omarchy-gametime/logos/" + name
 }
 
 // --- notifications ----------------------------------------------------------
