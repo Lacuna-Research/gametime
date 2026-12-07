@@ -1,40 +1,136 @@
 .pragma library
+.import "Teams.js" as Teams
 
-// Pure helpers for the GameTime widget: parse ESPN's public NBA endpoints into
-// small, bounded objects the QML binds to. Everything that comes off the
-// network is untrusted, so every string is capped and stripped of markup
-// before it reaches a Text or a WidgetButton label.
+// Pure helpers for the GameTime widget: the leagues and their teams, and
+// parsing ESPN's public scoreboard endpoints into small, bounded objects the
+// QML binds to. Everything that comes off the network is untrusted, so every
+// string is capped and stripped of markup before it reaches a Text or a
+// WidgetButton label.
 
 var MAX_TEXT = 64
-var MAX_EVENTS = 120
+var MAX_EVENTS = 200
 var MAX_BROADCASTS = 4
-var BASE = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/teams/"
+var BASE = "https://site.api.espn.com/apis/site/v2/sports/"
 
-// Plain, bounded text: no control characters, no angle brackets or
-// ampersands (so an AutoText sink can never see markup), no % (so a
-// translated string's .arg() chain cannot be steered), capped in length.
+// The leagues, in the order the Settings tab lists them. `path` is ESPN's
+// sport/league; college leagues pick a conference first, and key teams by
+// ESPN id rather than abbreviation. Glyphs are Material Design Nerd Font icons.
+var LEAGUES = [
+  { id: "nfl", path: "football/nfl", glyph: "\u{F025D}", college: false, teams: Teams.NFL },
+  { id: "nba", path: "basketball/nba", glyph: "\u{F0806}", college: false, teams: Teams.NBA },
+  { id: "mlb", path: "baseball/mlb", glyph: "\u{F0852}", college: false, teams: Teams.MLB },
+  { id: "nhl", path: "hockey/nhl", glyph: "\u{F0879}", college: false, teams: Teams.NHL },
+  { id: "ncaaf", path: "football/college-football", glyph: "\u{F025D}", college: true, teams: Teams.NCAAF },
+  { id: "cbb", path: "basketball/mens-college-basketball", glyph: "\u{F0806}", college: true, teams: Teams.CBB }
+]
+
+function league(id) {
+  for (var i = 0; i < LEAGUES.length; i++) if (LEAGUES[i].id === id) return LEAGUES[i]
+  return null
+}
+
+function validLeague(id) {
+  return league(id) !== null
+}
+
+// Plain, bounded text: no control characters, no angle brackets (so an
+// AutoText sink never sees a tag, and without a tag Qt never treats text as
+// rich, so a bare & is harmless: "Texas A&M"), no % (so a translated
+// string's .arg() chain cannot be steered), capped in length.
 function plain(value, max) {
   if (value === undefined || value === null) return ""
   var s = String(value)
-  s = s.replace(/[\u0000-\u001f\u007f<>&%]/g, "")
+  s = s.replace(/[\u0000-\u001f\u007f<>%]/g, "")
   s = s.replace(/\s+/g, " ").trim()
   var cap = max || MAX_TEXT
   if (s.length > cap) s = s.slice(0, cap - 1) + "…"
   return s
 }
 
-// A team id as ESPN spells it in the URL: "sa", "lal", "gs".
+// A team as ESPN takes it in a URL: an abbreviation ("sa", "kc") for pro
+// leagues, a numeric id ("245") for college.
 function validTeam(value) {
   return /^[a-z0-9]{1,6}$/.test(String(value || ""))
 }
 
-function teamUrl(team) {
-  return validTeam(team) ? BASE + team : ""
+function teamUrl(leagueId, team) {
+  var l = league(leagueId)
+  return l && validTeam(team) ? BASE + l.path + "/teams/" + team : ""
 }
 
-function scheduleUrl(team) {
-  return validTeam(team) ? BASE + team + "/schedule" : ""
+function scheduleUrl(leagueId, team) {
+  var l = league(leagueId)
+  return l && validTeam(team) ? BASE + l.path + "/teams/" + team + "/schedule" : ""
 }
+
+// --- team lists for the Settings tab --------------------------------------
+
+// College conferences, by name, in list order.
+function conferences(leagueId) {
+  var l = league(leagueId)
+  if (!l || !l.college) return []
+  return l.teams.map(function(c) { return c[0] })
+}
+
+// The conference a college team plays in, or "".
+function conferenceOf(leagueId, team) {
+  var l = league(leagueId)
+  if (!l || !l.college) return ""
+  for (var i = 0; i < l.teams.length; i++)
+    for (var j = 0; j < l.teams[i][1].length; j++)
+      if (l.teams[i][1][j][0] === team) return l.teams[i][0]
+  return ""
+}
+
+// [key, name] pairs for a pro league, or for one college conference.
+function teamList(leagueId, conference) {
+  var l = league(leagueId)
+  if (!l) return []
+  if (!l.college) return l.teams
+  for (var i = 0; i < l.teams.length; i++) if (l.teams[i][0] === conference) return l.teams[i][1]
+  return []
+}
+
+function teamName(leagueId, team) {
+  var l = league(leagueId)
+  if (!l) return ""
+  var lists = l.college ? l.teams.map(function(c) { return c[1] }) : [l.teams]
+  for (var i = 0; i < lists.length; i++)
+    for (var j = 0; j < lists[i].length; j++)
+      if (lists[i][j][0] === team) return lists[i][j][1]
+  return ""
+}
+
+// Dropdown options for the team list. `placeholder` is the label of an empty
+// first row, shown while no team (or one from another conference) is picked.
+// A team set by hand that isn't in the list is kept so the dropdown shows it.
+function teamOptions(leagueId, conference, current, placeholder) {
+  var out = teamList(leagueId, conference).map(function(t) { return { value: t[0], label: t[1] } })
+  var listed = out.some(function(o) { return o.value === current })
+  var l = league(leagueId)
+  if (!listed && l && !l.college && validTeam(current)) {
+    out.push({ value: current, label: current.toUpperCase() })
+    listed = true
+  }
+  if (!listed) out.unshift({ value: "", label: placeholder || "" })
+  return out
+}
+
+// The background-check intervals offered in Settings, with the current one
+// added if it was set by hand to something else (5–240).
+var INTERVALS = [5, 10, 15, 30, 60, 120, 240]
+
+function intervalOptions(current) {
+  var list = INTERVALS.slice()
+  var n = parseInt(current, 10)
+  if (isFinite(n) && n >= 5 && n <= 240 && list.indexOf(n) < 0) {
+    list.push(n)
+    list.sort(function(a, b) { return a - b })
+  }
+  return list
+}
+
+// --- parsing --------------------------------------------------------------
 
 // Scores arrive as "104", 104, or { value: 104, displayValue: "104" }.
 function score(raw) {
@@ -45,13 +141,33 @@ function score(raw) {
   return n
 }
 
+// A team abbreviation for display: "SA", "TA&M", "M-OH". Validated, not
+// repaired: "<x>" is not "X".
 function abbr(value) {
-  // Validate the raw value rather than repairing it: "<x>" is not "X".
   var s = String(value === undefined || value === null ? "" : value).toUpperCase()
-  return /^[A-Z0-9]{1,6}$/.test(s) ? s : ""
+  return /^[A-Z0-9&-]{1,8}$/.test(s) ? s : ""
 }
 
-// One game from either endpoint, seen from our team's side.
+// ESPN's numeric team id.
+function teamId(value) {
+  var s = String(value === undefined || value === null ? "" : value)
+  return /^[0-9]{1,8}$/.test(s) ? s : ""
+}
+
+// { id, abbr } for an ESPN team object: how a game finds our side.
+function teamRef(team) {
+  return team ? { id: teamId(team.id), abbr: abbr(team.abbreviation) } : { id: "", abbr: "" }
+}
+
+// Is this competitor us? By ESPN id when we know it, else by abbreviation.
+function isUs(team, mine) {
+  if (!team || !mine) return false
+  if (mine.id && teamId(team.id) === mine.id) return true
+  return !mine.id && !!mine.abbr && abbr(team.abbreviation) === mine.abbr
+}
+
+// One game from either endpoint, seen from our team's side. `mine` is
+// { id, abbr } from parseTeam.
 function parseEvent(ev, mine) {
   if (!ev || typeof ev !== "object") return null
   var comp = ev.competitions && ev.competitions[0]
@@ -60,12 +176,11 @@ function parseEvent(ev, mine) {
   var time = Date.parse(ev.date)
   if (!isFinite(time)) return null
 
-  var me = abbr(mine)
   var us = null, them = null
   for (var i = 0; i < 2; i++) {
     var c = comp.competitors[i]
     if (!c || !c.team) return null
-    if (abbr(c.team.abbreviation) === me) us = c
+    if (!us && isUs(c.team, mine)) us = c
     else them = c
   }
   if (!us || !them) return null
@@ -84,11 +199,14 @@ function parseEvent(ev, mine) {
 
   var usScore = score(us.score)
   var themScore = score(them.score)
-  var won = null
+  var won = null, tied = false
   if (state === "post") {
     if (us.winner === true || them.winner === false) won = true
     else if (us.winner === false || them.winner === true) won = false
-    else if (usScore !== null && themScore !== null) won = usScore > themScore
+    else if (usScore !== null && themScore !== null) {
+      if (usScore === themScore) tied = true
+      else won = usScore > themScore
+    }
   }
 
   return {
@@ -104,33 +222,36 @@ function parseEvent(ev, mine) {
     usScore: usScore,
     oppScore: themScore,
     won: won,
+    tied: tied,
     venue: comp.venue ? plain(comp.venue.fullName, 48) : "",
     broadcasts: broadcasts
   }
 }
 
-// /teams/<id>: who we are, our record, and the next (or current) game.
+// /teams/<team>: who we are, our record, and the next (or current) game.
 function parseTeam(json) {
   if (!json || !json.team) return null
   var t = json.team
-  var me = abbr(t.abbreviation)
-  if (!me) return null
+  var mine = teamRef(t)
+  if (!mine.id && !mine.abbr) return null
   var record = ""
   if (t.record && t.record.items && t.record.items[0])
     record = plain(t.record.items[0].summary, 12)
-  if (!/^\d{1,3}-\d{1,3}$/.test(record)) record = ""
+  // Wins-losses, with ties or overtime losses as a third number (NFL, NHL).
+  if (!/^\d{1,3}-\d{1,3}(-\d{1,3})?$/.test(record)) record = ""
   var next = null
-  if (t.nextEvent && t.nextEvent.length) next = parseEvent(t.nextEvent[0], me)
+  if (t.nextEvent && t.nextEvent.length) next = parseEvent(t.nextEvent[0], mine)
   return {
     name: plain(t.displayName, 40),
-    abbr: me,
+    id: mine.id,
+    abbr: mine.abbr,
     record: record,
     standing: plain(t.standingSummary, 40),
     next: next
   }
 }
 
-// /teams/<id>/schedule: the last finished game and the next few after `after`.
+// /teams/<team>/schedule: the last finished game and the next few after `now`.
 function parseSchedule(json, mine, now, count) {
   var out = { last: null, upcoming: [] }
   if (!json || !json.events || !json.events.length) return out
@@ -157,8 +278,8 @@ function pollMs(game, now, idleMinutes) {
   if (!game) return idle
   if (game.state === "in") return 60000
   if (game.state === "pre" && now >= game.time - 10 * 60000) return 60000
-  if (game.state === "post" && now - game.time < 4 * 3600000) return 5 * 60000
-  // Wake up for tip-off rather than sleeping through it.
+  if (game.state === "post" && now - game.time < 5 * 3600000) return 5 * 60000
+  // Wake up for the start rather than sleeping through it.
   if (game.state === "pre") return Math.max(60000, Math.min(idle, game.time - 10 * 60000 - now))
   return idle
 }
@@ -169,62 +290,4 @@ function dayOffset(time, now) {
   var da = new Date(a.getFullYear(), a.getMonth(), a.getDate()).getTime()
   var db = new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime()
   return Math.round((da - db) / 86400000)
-}
-
-// Every NBA team, as [ESPN abbreviation, name], sorted by name: the Settings
-// tab's team list. Team names are proper nouns and stay untranslated.
-var TEAMS = [
-  ["atl", "Atlanta Hawks"],
-  ["bos", "Boston Celtics"],
-  ["bkn", "Brooklyn Nets"],
-  ["cha", "Charlotte Hornets"],
-  ["chi", "Chicago Bulls"],
-  ["cle", "Cleveland Cavaliers"],
-  ["dal", "Dallas Mavericks"],
-  ["den", "Denver Nuggets"],
-  ["det", "Detroit Pistons"],
-  ["gs", "Golden State Warriors"],
-  ["hou", "Houston Rockets"],
-  ["ind", "Indiana Pacers"],
-  ["lac", "LA Clippers"],
-  ["lal", "Los Angeles Lakers"],
-  ["mem", "Memphis Grizzlies"],
-  ["mia", "Miami Heat"],
-  ["mil", "Milwaukee Bucks"],
-  ["min", "Minnesota Timberwolves"],
-  ["no", "New Orleans Pelicans"],
-  ["ny", "New York Knicks"],
-  ["okc", "Oklahoma City Thunder"],
-  ["orl", "Orlando Magic"],
-  ["phi", "Philadelphia 76ers"],
-  ["phx", "Phoenix Suns"],
-  ["por", "Portland Trail Blazers"],
-  ["sac", "Sacramento Kings"],
-  ["sa", "San Antonio Spurs"],
-  ["tor", "Toronto Raptors"],
-  ["utah", "Utah Jazz"],
-  ["wsh", "Washington Wizards"]
-]
-
-// Dropdown options for the team list. A team set by hand that isn't in the
-// list (ESPN renames one) is kept as an extra option so it still shows.
-function teamOptions(current) {
-  var out = TEAMS.map(function(t) { return { value: t[0], label: t[1] } })
-  if (validTeam(current) && !TEAMS.some(function(t) { return t[0] === current }))
-    out.push({ value: current, label: current.toUpperCase() })
-  return out
-}
-
-// The background-check intervals offered in Settings, with the current one
-// added if it was set by hand to something else (5–240).
-var INTERVALS = [5, 10, 15, 30, 60, 120, 240]
-
-function intervalOptions(current) {
-  var list = INTERVALS.slice()
-  var n = parseInt(current, 10)
-  if (isFinite(n) && n >= 5 && n <= 240 && list.indexOf(n) < 0) {
-    list.push(n)
-    list.sort(function(a, b) { return a - b })
-  }
-  return list
 }

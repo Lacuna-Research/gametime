@@ -10,7 +10,7 @@
   "bar.loss": "L %1–%2 %3",
   "bar.none": "No game scheduled",
   "bar.loading": "Loading…",
-  "tooltip": "%1 — click for the schedule",
+  "tooltip": "%1 — click for the schedule, right-click for settings",
   "popup.record": "Record %1",
   "popup.next": "Next game",
   "popup.live": "Live now",
@@ -36,5 +36,19 @@
     "one": "%1 minute",
     "other": "%1 minutes"
   },
-  "settings.note": "Applies to every GameTime widget on the bar."
+  "settings.note": "Applies to every GameTime widget on the bar.",
+  "bar.pick": "Pick a team",
+  "bar.tie": "T %1–%2 %3",
+  "result.tie": "T %1–%2",
+  "popup.pick": "Pick a team in Settings.",
+  "settings.league": "League",
+  "settings.conference": "Conference",
+  "settings.pickConference": "Pick a conference",
+  "settings.pickTeam": "Pick a team",
+  "league.nfl": "NFL",
+  "league.nba": "NBA",
+  "league.mlb": "MLB",
+  "league.nhl": "NHL",
+  "league.ncaaf": "College Football",
+  "league.cbb": "College Basketball (Men's)"
 }

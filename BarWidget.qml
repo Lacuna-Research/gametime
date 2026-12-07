@@ -5,8 +5,9 @@ import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
-// GameTime: when the team plays next, the live score while it plays, and the
-// last result. Left click opens the card on Game Preview, right click on
+// GameTime: when the team plays next (NFL, NBA, MLB, NHL, college football or
+// men's college basketball), the live score while it plays, and the last
+// result. Left click opens the card on Game Preview, right click on
 // Settings, middle click refreshes.
 BarWidget {
   id: root
@@ -14,8 +15,15 @@ BarWidget {
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
 
-  readonly property string glyph: "󰠆"
-  readonly property string team: String(setting("team", "sa")).toLowerCase().trim()
+  // Before leagues existed every install followed the NBA, and the default
+  // team is still the Spurs; any other league starts with no team picked.
+  readonly property string league: Model.validLeague(String(setting("league", "nba"))) ? String(setting("league", "nba")) : "nba"
+  readonly property var leagueInfo: Model.league(league)
+  readonly property string glyph: leagueInfo.glyph
+  readonly property string team: String(setting("team", league === "nba" ? "sa" : "")).toLowerCase().trim()
+  readonly property bool hasTeam: Model.validTeam(team)
+  readonly property string requestKey: league + "/" + team
+  property string conference: ""   // Settings tab's conference pick (college only)
   readonly property bool autoRefresh: setting("autoRefresh", true) !== false
   readonly property int refreshMinutes: Math.max(5, parseInt(setting("refreshMinutes", 30), 10) || 30)
 
@@ -43,37 +51,57 @@ BarWidget {
   function open() { tab = "settings"; popupOpen = true }
 
   // Opens the card on `which`, or closes it if it's already showing that tab.
+  // With no team picked there is nothing to preview, so it opens Settings.
   function openTab(which) {
+    if (!hasTeam) which = "settings"
     if (popupOpen && tab === which) { popupOpen = false; return }
     tab = which
     popupOpen = true
   }
 
-  // Writes one setting to this widget's entry in shell.json. Applied here
-  // first so the card changes on the click itself; the write comes back
-  // through the bar as the same value.
+  // Writes settings to this widget's entry in shell.json. Applied here first
+  // so the card changes on the click itself; the write comes back through the
+  // bar as the same values.
   function setOption(key, value) {
+    var changes = {}
+    changes[key] = value
+    setOptions(changes)
+  }
+
+  function setOptions(changes) {
     var entry = { id: moduleName }
     for (var k in root.settings) if (k !== "id") entry[k] = root.settings[k]
-    entry[key] = value
+    for (var c in changes) entry[c] = changes[c]
     root.settings = entry
     if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
       root.bar.shell.updateEntryInline(moduleName, entry)
   }
 
+  // Each request remembers which league/team it was for; a reply for a team
+  // that's no longer picked is dropped and the current one fetched instead.
   function refresh() {
     now = Date.now()
-    if (!Model.validTeam(team) || teamProc.running) return
+    if (!hasTeam || teamProc.running) return
+    teamProc.key = requestKey
     teamProc.command = ["curl", "-fsS", "--max-time", "10", "--max-filesize", "1000000",
-                        "-A", "omarchy-gametime", Model.teamUrl(team)]
+                        "-A", "omarchy-gametime", Model.teamUrl(league, team)]
     teamProc.running = true
   }
 
   function refreshSchedule() {
-    if (!Model.validTeam(team) || scheduleProc.running) return
+    if (!hasTeam || scheduleProc.running) return
+    scheduleProc.key = requestKey
     scheduleProc.command = ["curl", "-fsS", "--max-time", "15", "--max-filesize", "4000000",
-                            "-A", "omarchy-gametime", Model.scheduleUrl(team)]
+                            "-A", "omarchy-gametime", Model.scheduleUrl(league, team)]
     scheduleProc.running = true
+  }
+
+  // The Settings tab's conference follows the picked team, unless the user
+  // has just picked another conference to choose a team from.
+  function syncConference() {
+    var c = Model.conferenceOf(league, team)
+    if (c) conference = c
+    else if (Model.conferences(league).indexOf(conference) < 0) conference = ""
   }
 
   // --- formatting -------------------------------------------------------
@@ -89,6 +117,9 @@ BarWidget {
     var offset = Model.dayOffset(t, root.now)
     if (offset === 0) return strings.t("when.today").arg(timeText(t))
     if (offset === 1) return strings.t("when.tomorrow").arg(timeText(t))
+    // A weekday alone only makes sense within the coming week (the off-season
+    // can put the next game months away).
+    if (offset < 0 || offset > 6) return root.locale.toString(new Date(t), "d MMM")
     return strings.t("when.day").arg(root.locale.toString(new Date(t), "ddd")).arg(timeText(t))
   }
 
@@ -98,12 +129,12 @@ BarWidget {
   }
 
   function resultText(g) {
-    return strings.t(g.won ? "result.win" : "result.loss")
+    return strings.t(g.tied ? "result.tie" : g.won ? "result.win" : "result.loss")
       .arg(Commons.I18n.formatNumber(g.usScore)).arg(Commons.I18n.formatNumber(g.oppScore))
   }
 
   function barText() {
-    if (!Model.validTeam(team)) return glyph
+    if (!hasTeam) return glyph + " " + strings.t("bar.pick")
     if (!info) return glyph
     var g = game
     if (!g) return glyph + " " + strings.t("bar.none")
@@ -111,8 +142,8 @@ BarWidget {
       return glyph + " " + strings.t("bar.live")
         .arg(g.usAbbr).arg(Commons.I18n.formatNumber(g.usScore || 0))
         .arg(Commons.I18n.formatNumber(g.oppScore || 0)).arg(g.oppAbbr).arg(g.detail)
-    if (g.state === "post" && g.won !== null && g.usScore !== null && g.oppScore !== null)
-      return glyph + " " + strings.t(g.won ? "bar.win" : "bar.loss")
+    if (g.state === "post" && (g.won !== null || g.tied) && g.usScore !== null && g.oppScore !== null)
+      return glyph + " " + strings.t(g.tied ? "bar.tie" : g.won ? "bar.win" : "bar.loss")
         .arg(Commons.I18n.formatNumber(g.usScore)).arg(Commons.I18n.formatNumber(g.oppScore))
         .arg(matchup(g, false))
     if (g.postponed) return glyph + " " + strings.t("bar.pre").arg(matchup(g, false)).arg(strings.t("popup.postponed"))
@@ -131,9 +162,11 @@ BarWidget {
 
   Process {
     id: teamProc
+    property string key: ""
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        if (teamProc.key !== root.requestKey) { Qt.callLater(root.refresh); return }
         var parsed = null
         try { parsed = Model.parseTeam(JSON.parse(String(text || ""))) } catch (e) { parsed = null }
         if (parsed) {
@@ -150,12 +183,17 @@ BarWidget {
 
   Process {
     id: scheduleProc
+    property string key: ""
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {
+        if (scheduleProc.key !== root.requestKey) {
+          if (root.popupOpen) Qt.callLater(root.refreshSchedule)
+          return
+        }
         try {
           var json = JSON.parse(String(text || ""))
-          var mine = root.info ? root.info.abbr : (json.team ? json.team.abbreviation : "")
+          var mine = root.info ? { id: root.info.id, abbr: root.info.abbr } : Model.teamRef(json.team)
           root.schedule = Model.parseSchedule(json, mine, Date.now(), 4)
           root.scheduleAt = Date.now()
         } catch (e) {
@@ -165,21 +203,27 @@ BarWidget {
     }
   }
 
-  onTeamChanged: { info = null; schedule = null; scheduleAt = 0; refresh() }
-  Component.onCompleted: refresh()
+  onRequestKeyChanged: {
+    info = null; schedule = null; failed = false; updatedAt = 0; scheduleAt = 0
+    syncConference()
+    refresh()
+    if (popupOpen) refreshSchedule()
+  }
+  Component.onCompleted: { syncConference(); refresh() }
 
   // Only polls when background refresh is on: every minute around a game,
   // otherwise every refreshMinutes, and wakes for tip-off.
   Timer {
     id: pollTimer
     interval: root.pollInterval
-    running: root.autoRefresh && Model.validTeam(root.team)
+    running: root.autoRefresh && root.hasTeam
     repeat: true
     onTriggered: root.refresh()
   }
 
   onPopupOpenChanged: {
     if (!popupOpen) return
+    syncConference()
     now = Date.now()
     if (!autoRefresh || now - updatedAt > 60000) refresh()
     if (!schedule || now - scheduleAt > 10 * 60000) refreshSchedule()
@@ -228,10 +272,18 @@ BarWidget {
     // The team list opens inside the card's window, so the card grows while
     // it's open to give the list room below the dropdown.
     contentHeight: popup.fittedContentHeight(column.implicitHeight + listRoom)
-    readonly property real listRoom: teamDropdown.popupOpen
-      ? Math.max(0, Style.spacing.popupRowHeight * 8 + Style.spacing.labelGap * 7 + Style.space(16)
-                    - teamBelow.implicitHeight - footer.implicitHeight - column.spacing * 2)
-      : 0
+    readonly property var openList: leagueDropdown.popupOpen ? leagueDropdown
+      : conferenceDropdown.popupOpen ? conferenceDropdown
+      : teamDropdown.popupOpen ? teamDropdown
+      : intervalDropdown.popupOpen ? intervalDropdown : null
+    readonly property real listRoom: {
+      var d = openList
+      if (!d) return 0
+      var rows = Math.min(d.options.length, 8)
+      var listHeight = rows * Style.spacing.popupRowHeight + Math.max(0, rows - 1) * Style.spacing.labelGap + Style.space(16)
+      var bottom = d.mapToItem(column, 0, d.height).y
+      return Math.max(0, listHeight - (column.implicitHeight - bottom))
+    }
 
     Column {
       id: column
@@ -261,7 +313,9 @@ BarWidget {
         spacing: Style.space(4)
 
       Label {
-        text: root.info ? root.info.name : strings.t("bar.loading")
+        text: root.info ? root.info.name
+          : root.hasTeam ? (Model.teamName(root.league, root.team) || strings.t("bar.loading"))
+          : strings.t("popup.pick")
         font.pixelSize: Style.font.subtitle
         font.bold: true
       }
@@ -382,14 +436,52 @@ BarWidget {
         width: parent.width
         spacing: Style.space(4)
 
-        Heading { topPadding: 0; text: strings.t("settings.team") }
+        Heading { topPadding: 0; text: strings.t("settings.league") }
+        Dropdown {
+          id: leagueDropdown
+          width: parent.width
+          showLabel: false
+          label: strings.t("settings.league")
+          options: Model.LEAGUES.map(function(l) { return { value: l.id, label: strings.t("league." + l.id) } })
+          value: root.league
+          onChanged: function(v) {
+            if (!Model.validLeague(v) || v === root.league) return
+            root.conference = ""
+            root.setOptions({ league: v, team: "" })
+            // Straight on to the next pick.
+            Qt.callLater(function() {
+              if (root.leagueInfo.college) conferenceDropdown.open()
+              else teamDropdown.open()
+            })
+          }
+        }
+
+        Heading { visible: root.leagueInfo.college; text: strings.t("settings.conference") }
+        Dropdown {
+          id: conferenceDropdown
+          visible: root.leagueInfo.college
+          width: parent.width
+          showLabel: false
+          label: strings.t("settings.conference")
+          options: (root.conference === "" ? [{ value: "", label: strings.t("settings.pickConference") }] : [])
+            .concat(Model.conferences(root.league).map(function(c) { return { value: c, label: c } }))
+          value: root.conference
+          onChanged: function(v) {
+            if (v === "" || v === root.conference) return
+            root.conference = v
+            Qt.callLater(function() { teamDropdown.open() })
+          }
+        }
+
+        Heading { visible: teamDropdown.visible; text: strings.t("settings.team") }
         Dropdown {
           id: teamDropdown
+          visible: !root.leagueInfo.college || root.conference !== ""
           width: parent.width
           showLabel: false
           label: strings.t("settings.team")
-          options: Model.teamOptions(root.team)
-          value: root.team
+          options: Model.teamOptions(root.league, root.conference, root.team, strings.t("settings.pickTeam"))
+          value: options.length && options[0].value === "" ? "" : root.team
           onChanged: function(v) { if (Model.validTeam(v) && v !== root.team) root.setOption("team", v) }
         }
 

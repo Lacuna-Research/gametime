@@ -4,7 +4,7 @@
   "name": "GameTime",
   "version": "1.1.0",
   "author": "Lacuna Research",
-  "description": "When your NBA team plays next, the live score during the game, and the last result, in the Omarchy bar. Checks ESPN's public schedule every 30 minutes, and every minute during a game; turn auto refresh off to check only on click.",
+  "description": "When your team plays next, the live score during the game, and the last result, in the Omarchy bar: NFL, NBA, MLB, NHL, college football and men's college basketball. Checks ESPN's public schedule every 30 minutes, and every minute during a game; turn auto refresh off to check only on click.",
   "kinds": [
     "bar-widget"
   ],
@@ -13,29 +13,53 @@
   },
   "barWidget": {
     "displayName": "GameTime",
-    "description": "Next game, live score and last result for an NBA team",
+    "description": "Next game, live score and last result for an NFL, NBA, MLB, NHL or college team",
     "category": "Info",
     "aliases": [
       "gametime",
       "game time",
       "sports",
-      "nba",
-      "basketball",
+      "scores",
       "schedule",
-      "scores"
+      "nfl",
+      "nba",
+      "mlb",
+      "nhl",
+      "ncaaf",
+      "college football",
+      "college basketball",
+      "football",
+      "basketball",
+      "baseball",
+      "hockey"
     ],
     "allowMultiple": true,
     "defaultSection": "center",
     "defaults": {
+      "league": "nba",
       "team": "sa",
       "autoRefresh": true,
       "refreshMinutes": 30
     },
     "schema": [
       {
+        "key": "league",
+        "type": "enum",
+        "label": "League",
+        "options": [
+          "nfl",
+          "nba",
+          "mlb",
+          "nhl",
+          "ncaaf",
+          "cbb"
+        ],
+        "defaultValue": "nba"
+      },
+      {
         "key": "team",
         "type": "string",
-        "label": "Team (ESPN abbreviation: sa, lal, bos, gs…)",
+        "label": "Team (ESPN abbreviation like kc or sa; ESPN id for college teams)",
         "defaultValue": "sa"
       },
       {
