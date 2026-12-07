@@ -112,6 +112,14 @@ The parsing lives in `Model.js`, with tests:
 node tests/model.test.mjs
 ```
 
+GameTime follows the language picked under Setup > Region > Language, in all
+50 of Omarchy's languages. The strings are in `i18n/`, one file per language;
+this checks every file against `en.json` and Omarchy's plural rules:
+
+```bash
+node tests/i18n.test.mjs
+```
+
 GameTime is not affiliated with the NFL, NBA, MLB, NHL, NCAA or ESPN.
 
 ## License
