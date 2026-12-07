@@ -39,7 +39,8 @@
       "league": "nba",
       "team": "sa",
       "autoRefresh": true,
-      "refreshMinutes": 30
+      "refreshMinutes": 30,
+      "notify": false
     },
     "schema": [
       {
@@ -67,6 +68,12 @@
         "type": "boolean",
         "label": "Check ESPN for updates in the background",
         "defaultValue": true
+      },
+      {
+        "key": "notify",
+        "type": "boolean",
+        "label": "Notify when a game is about to start, and the final score",
+        "defaultValue": false
       },
       {
         "key": "refreshMinutes",

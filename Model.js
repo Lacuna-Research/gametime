@@ -243,6 +243,7 @@ function parseTeam(json) {
   if (t.nextEvent && t.nextEvent.length) next = parseEvent(t.nextEvent[0], mine)
   return {
     name: plain(t.displayName, 40),
+    logo: logoUrl(t.logos),
     id: mine.id,
     abbr: mine.abbr,
     record: record,
@@ -290,4 +291,90 @@ function dayOffset(time, now) {
   var da = new Date(a.getFullYear(), a.getMonth(), a.getDate()).getTime()
   var db = new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime()
   return Math.round((da - db) / 86400000)
+}
+
+// --- team logo ------------------------------------------------------------
+
+// A 128px PNG of the team's logo for notifications: ESPN's "dark" variant
+// (drawn for dark backgrounds) when there is one, else the default, through
+// ESPN's resizer. Only ESPN's own logo paths are accepted.
+var LOGO_PATH = /^https:\/\/a\.espncdn\.com(\/i\/teamlogos\/[a-z]+\/500(-dark)?\/[a-z0-9]+\.png)$/
+
+function logoUrl(logos) {
+  if (!Array.isArray(logos)) return ""
+  var best = ""
+  for (var i = 0; i < logos.length && i < 40; i++) {
+    var l = logos[i]
+    if (!l || typeof l.href !== "string") continue
+    var rel = Array.isArray(l.rel) ? l.rel : []
+    if (rel.indexOf("scoreboard") >= 0) continue
+    var m = LOGO_PATH.exec(l.href)
+    if (!m) continue
+    var url = "https://a.espncdn.com/combiner/i?img=" + m[1] + "&w=128&h=128"
+    if (rel.indexOf("dark") >= 0) return url
+    if (!best && rel.indexOf("default") >= 0) best = url
+  }
+  return best
+}
+
+// Where a team's logo is cached: one file per league and team.
+function logoFile(cacheDir, leagueId, team) {
+  if (!cacheDir || cacheDir.charAt(0) !== "/" || !validLeague(leagueId) || !validTeam(team)) return ""
+  return cacheDir.replace(/\/+$/, "") + "/omarchy-gametime/logos/" + leagueId + "-" + team + ".png"
+}
+
+// --- notifications ----------------------------------------------------------
+
+// Which notice a fresh look at the next game calls for: "start" once a game
+// is ten minutes (or less) from starting, "final" when a game we saw in
+// progress has ended, else "". `prev` is the game as last seen; `sent` holds
+// the ids already announced ({ start, final }), so each goes out once.
+function dueNotice(prev, game, now, sent) {
+  if (!game || !game.id) return ""
+  var done = sent || {}
+  if (game.state === "pre" && !game.postponed && done.start !== game.id) {
+    var until = game.time - now
+    if (until <= 11 * 60000 && until > -15 * 60000) return "start"
+  }
+  if (game.state === "post" && done.final !== game.id && prev && prev.id === game.id && prev.state === "in")
+    return "final"
+  return ""
+}
+
+// --- this widget's entry in shell.json ---------------------------------------
+
+// The bar's sections, in the order the bar draws them (Omarchy's BarModel).
+var SECTIONS = ["left", "centerBegin", "center", "centerEnd", "right", "tray"]
+
+// An entry as JSON with its keys sorted, minus its id: how a widget's
+// settings compare with an entry in the layout.
+function entryJson(value) {
+  if (Array.isArray(value)) return "[" + value.map(entryJson).join(",") + "]"
+  if (value && typeof value === "object") {
+    return "{" + Object.keys(value).filter(function(k) { return k !== "id" }).sort().map(function(k) {
+      return JSON.stringify(k) + ":" + entryJson(value[k])
+    }).join(",") + "}"
+  }
+  var json = JSON.stringify(value)
+  return json === undefined ? "null" : json
+}
+
+// Finds a widget's own entry in a bar layout: among the entries with its id,
+// the ones whose settings equal its settings (`settingsJson`, from entryJson),
+// and of those the `rank`-th in bar order, since identical copies can only be
+// told apart by where they sit. Returns { section, index } or null.
+function locateEntry(layout, id, settingsJson, rank) {
+  if (!layout || typeof layout !== "object") return null
+  var matches = []
+  for (var s = 0; s < SECTIONS.length; s++) {
+    var list = Array.isArray(layout[SECTIONS[s]]) ? layout[SECTIONS[s]] : []
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i]
+      var eid = typeof e === "string" ? e : (e && typeof e === "object" ? String(e.id || "") : "")
+      if (eid !== id) continue
+      if (entryJson(typeof e === "string" ? {} : e) === settingsJson) matches.push({ section: SECTIONS[s], index: i })
+    }
+  }
+  if (!matches.length) return null
+  return matches[Math.max(0, Math.min(matches.length - 1, rank || 0))]
 }

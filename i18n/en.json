@@ -36,7 +36,6 @@
     "one": "%1 minute",
     "other": "%1 minutes"
   },
-  "settings.note": "Applies to every GameTime widget on the bar.",
   "bar.pick": "Pick a team",
   "bar.tie": "T %1–%2 %3",
   "result.tie": "T %1–%2",
@@ -50,5 +49,10 @@
   "league.mlb": "MLB",
   "league.nhl": "NHL",
   "league.ncaaf": "College Football",
-  "league.cbb": "College Basketball (Men's)"
+  "league.cbb": "College Basketball (Men's)",
+  "settings.notify": "Notify me",
+  "settings.notify.description": "Ten minutes before a game starts, and the final score.",
+  "settings.notify.needsChecks": "Needs checking in the background.",
+  "notify.start": "Starts at %1",
+  "notify.final": "Final: %1"
 }

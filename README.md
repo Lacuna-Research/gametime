@@ -18,8 +18,8 @@ Click it for a card with two tabs:
 - **Game Preview** (left-click): the team's record and standing, where to
   watch, the venue, the next few games and the last result.
 - **Settings** (right-click): pick the league, then the team. College teams
-  are picked by conference first. Also turn background checks on or off, and
-  choose how often it checks between games.
+  are picked by conference first. Also turn background checks on or off,
+  choose how often it checks between games, and turn on notifications.
 
 Middle-click refreshes.
 
@@ -52,16 +52,36 @@ omarchy bar set lacuna.gametime refreshMinutes 60 --json
   checks only when you open the card or middle-click.
 - **refreshMinutes**: minutes between checks outside game time, 5–240
   (default 30).
+- **notify**: notifications ten minutes before a game starts and with the
+  final score (default off). Needs `autoRefresh`.
 
-More than one team? Put the widget on the bar again and set each copy's league
-and team by its place on the bar (`--index` counts from 0 within the section):
+## More than one team
+
+Put the widget on the bar more than once: each copy has its own settings, so
+one can follow an NFL team and another a college basketball team. Right-click
+a copy to change just that one. From a terminal, pick a copy by its place on
+the bar (`--index` counts from 0 within the section):
 
 ```bash
 omarchy bar set lacuna.gametime league nhl --section centerEnd --index 3
 omarchy bar set lacuna.gametime team dal --section centerEnd --index 3
 ```
 
-The Settings tab changes every GameTime widget on the bar at once.
+The Settings tab saves through the same `omarchy bar set` command, aimed at
+its own entry in `shell.json`.
+
+## Notifications
+
+With **Notify me** on, GameTime sends a notification with the team's logo:
+
+- ten minutes before a game starts, with the start time and where to watch;
+- with the final score, when a game it saw in progress ends.
+
+It finds out by checking in the background, so notifications need **Check in
+the background** on. When two copies follow the same team, only one notifies.
+Logos come from ESPN and are cached in `~/.cache/omarchy-gametime/logos/`.
+
+## Opening Settings from a key or the menu
 
 `omarchy-shell shell summon lacuna.gametime` opens the card on Settings, for a
 keybinding or an Omarchy menu entry:

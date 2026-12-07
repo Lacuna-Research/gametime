@@ -13,9 +13,10 @@ const M = { Teams: Teams.T }
 vm.runInNewContext(read("Model.js") + `
 this.M = { LEAGUES, league, validLeague, plain, validTeam, teamUrl, scheduleUrl, conferences, conferenceOf,
            teamList, teamName, teamOptions, intervalOptions, score, abbr, parseEvent, parseTeam, parseSchedule,
-           pollMs, dayOffset }`, M)
+           pollMs, dayOffset, logoUrl, logoFile, dueNotice, entryJson, locateEntry }`, M)
 const { LEAGUES, validLeague, plain, validTeam, teamUrl, scheduleUrl, conferences, conferenceOf, teamList, teamName,
-        teamOptions, intervalOptions, abbr, parseEvent, parseTeam, parseSchedule, pollMs } = M.M
+        teamOptions, intervalOptions, abbr, parseEvent, parseTeam, parseSchedule, pollMs,
+        logoUrl, logoFile, dueNotice, entryJson, locateEntry } = M.M
 
 let passed = 0
 function test(name, fn) { fn(); passed++; console.log("ok", name) }
@@ -232,6 +233,87 @@ test("polls every minute in-game, wakes for the start, otherwise idles", () => {
   assert.equal(pollMs({ state: "pre", time: t }, t - 5 * 86400000, 30), 30 * 60000)
   assert.equal(pollMs({ state: "post", time: t }, t + 4 * 3600000, 30), 5 * 60000)
   assert.equal(pollMs(null, t, 30), 30 * 60000)
+})
+
+// --- logos ----------------------------------------------------------------
+
+test("logo: the dark variant through ESPN's resizer, nothing from elsewhere", () => {
+  const logos = [
+    { href: "https://a.espncdn.com/i/teamlogos/nba/500/sa.png", rel: ["full", "default"] },
+    { href: "https://a.espncdn.com/i/teamlogos/nba/500-dark/sa.png", rel: ["full", "dark"] },
+    { href: "https://a.espncdn.com/i/teamlogos/nba/500-dark/scoreboard/sa.png", rel: ["full", "scoreboard", "dark"] }
+  ]
+  assert.equal(logoUrl(logos), "https://a.espncdn.com/combiner/i?img=/i/teamlogos/nba/500-dark/sa.png&w=128&h=128")
+  assert.equal(logoUrl([logos[0]]), "https://a.espncdn.com/combiner/i?img=/i/teamlogos/nba/500/sa.png&w=128&h=128")
+  assert.equal(logoUrl([{ href: "https://evil.example/i/teamlogos/nba/500-dark/sa.png", rel: ["dark"] }]), "")
+  assert.equal(logoUrl([{ href: "https://a.espncdn.com/i/teamlogos/nba/500-dark/../../x.png", rel: ["dark"] }]), "")
+  assert.equal(logoUrl([{ href: "https://a.espncdn.com/guid/abc/logos/primary_logo_white.png", rel: ["full"] }]), "")
+  assert.equal(logoUrl(null), "")
+  const t = parseTeam({ team: { id: "24", abbreviation: "SA", displayName: "San Antonio Spurs", logos } })
+  assert.ok(t.logo.includes("500-dark/sa.png"))
+})
+
+test("logo cache path is built only from checked parts", () => {
+  assert.equal(logoFile("/home/u/.cache", "nba", "sa"), "/home/u/.cache/omarchy-gametime/logos/nba-sa.png")
+  assert.equal(logoFile("/home/u/.cache/", "ncaaf", "245"), "/home/u/.cache/omarchy-gametime/logos/ncaaf-245.png")
+  assert.equal(logoFile("relative", "nba", "sa"), "")
+  assert.equal(logoFile("/c", "../nba", "sa"), "")
+  assert.equal(logoFile("/c", "nba", "../sa"), "")
+})
+
+// --- notifications ----------------------------------------------------------
+
+test("start notice: within ten minutes of the start, once", () => {
+  const t = Date.parse("2026-12-09T02:30Z")
+  const g = { id: "9", state: "pre", time: t }
+  assert.equal(dueNotice(null, g, t - 10 * 60000, {}), "start")
+  assert.equal(dueNotice(null, g, t - 30 * 60000, {}), "")
+  assert.equal(dueNotice(null, g, t - 5 * 60000, { start: "9" }), "")
+  assert.equal(dueNotice(null, { ...g, postponed: true }, t - 5 * 60000, {}), "")
+  assert.equal(dueNotice(null, g, t + 60 * 60000, {}), "")
+})
+
+test("final notice: only for a game we saw in progress, once", () => {
+  const live = { id: "9", state: "in", time: 0 }
+  const done = { id: "9", state: "post", time: 0 }
+  assert.equal(dueNotice(live, done, 0, {}), "final")
+  assert.equal(dueNotice(live, done, 0, { final: "9" }), "")
+  // Starting up after a game ended, or a different game: no notice.
+  assert.equal(dueNotice(null, done, 0, {}), "")
+  assert.equal(dueNotice({ id: "8", state: "in" }, done, 0, {}), "")
+  assert.equal(dueNotice(live, null, 0, {}), "")
+})
+
+// --- this widget's entry in shell.json ---------------------------------------
+
+test("entry JSON ignores key order and the id", () => {
+  assert.equal(entryJson({ id: "x", team: "sa", league: "nba" }), entryJson({ league: "nba", team: "sa" }))
+  assert.notEqual(entryJson({ team: "sa" }), entryJson({ team: "kc" }))
+})
+
+test("each copy finds its own entry", () => {
+  const ID = "lacuna.gametime"
+  const layout = {
+    left: [{ id: "omarchy.menu" }],
+    centerEnd: [{ id: "omarchy.weather" }, { id: ID, league: "nba", team: "sa" }, { id: ID, league: "nfl", team: "kc" }],
+    right: [ID]
+  }
+  assert.deepEqual({ ...locateEntry(layout, ID, entryJson({ league: "nfl", team: "kc" }), 0) }, { section: "centerEnd", index: 2 })
+  assert.deepEqual({ ...locateEntry(layout, ID, entryJson({ team: "sa", league: "nba" }), 0) }, { section: "centerEnd", index: 1 })
+  // A bare-string entry has no settings.
+  assert.deepEqual({ ...locateEntry(layout, ID, entryJson({}), 0) }, { section: "right", index: 0 })
+  assert.equal(locateEntry(layout, ID, entryJson({ team: "lal" }), 0), null)
+  assert.equal(locateEntry(null, ID, "{}", 0), null)
+})
+
+test("identical copies are told apart by bar order", () => {
+  const ID = "lacuna.gametime"
+  const same = { id: ID, league: "nhl", team: "dal" }
+  const layout = { left: [{ ...same }], right: [{ id: "x" }, { ...same }] }
+  const json = entryJson(same)
+  assert.deepEqual({ ...locateEntry(layout, ID, json, 0) }, { section: "left", index: 0 })
+  assert.deepEqual({ ...locateEntry(layout, ID, json, 1) }, { section: "right", index: 1 })
+  assert.deepEqual({ ...locateEntry(layout, ID, json, 9) }, { section: "right", index: 1 })
 })
 
 console.log(`\n${passed} passed`)

@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -17,15 +18,20 @@ BarWidget {
 
   // Before leagues existed every install followed the NBA, and the default
   // team is still the Spurs; any other league starts with no team picked.
-  readonly property string league: Model.validLeague(String(setting("league", "nba"))) ? String(setting("league", "nba")) : "nba"
+  readonly property string league: Model.validLeague(String(opt("league", "nba"))) ? String(opt("league", "nba")) : "nba"
   readonly property var leagueInfo: Model.league(league)
   readonly property string glyph: leagueInfo.glyph
-  readonly property string team: String(setting("team", league === "nba" ? "sa" : "")).toLowerCase().trim()
+  readonly property string team: String(opt("team", league === "nba" ? "sa" : "")).toLowerCase().trim()
   readonly property bool hasTeam: Model.validTeam(team)
   readonly property string requestKey: league + "/" + team
   property string conference: ""   // Settings tab's conference pick (college only)
-  readonly property bool autoRefresh: setting("autoRefresh", true) !== false
-  readonly property int refreshMinutes: Math.max(5, parseInt(setting("refreshMinutes", 30), 10) || 30)
+  readonly property bool autoRefresh: opt("autoRefresh", true) !== false
+  readonly property int refreshMinutes: Math.max(5, parseInt(opt("refreshMinutes", 30), 10) || 30)
+  // Notifications need background checks: without them nothing looks at the
+  // game when it starts or ends.
+  readonly property bool notifyWanted: opt("notify", false) === true
+  readonly property bool notifyOn: notifyWanted && autoRefresh
+  readonly property string cacheDir: Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") ? Quickshell.env("HOME") + "/.cache" : "")
 
   property var info: null          // Model.parseTeam result
   property var schedule: null      // Model.parseSchedule result
@@ -35,6 +41,8 @@ BarWidget {
   property real scheduleAt: 0
   property bool popupOpen: false
   property string tab: "preview"   // "preview" or "settings"
+  property var sent: ({ start: "", final: "" })   // game ids already announced
+  property string logoPath: ""     // the team's logo, once downloaded
 
   readonly property var game: info ? info.next : null
   readonly property bool live: !!game && game.state === "in"
@@ -68,14 +76,146 @@ BarWidget {
     setOptions(changes)
   }
 
-  function setOptions(changes) {
-    var entry = { id: moduleName }
-    for (var k in root.settings) if (k !== "id") entry[k] = root.settings[k]
-    for (var c in changes) entry[c] = changes[c]
-    root.settings = entry
-    if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
-      root.bar.shell.updateEntryInline(moduleName, entry)
+  // Changes made here, shown at once while they're written; each is dropped
+  // when the bar hands the same value back (or after a few seconds).
+  property var pending: ({})
+  function opt(name, fallback) {
+    return pending && pending.hasOwnProperty(name) ? pending[name] : setting(name, fallback)
   }
+  onSettingsChanged: {
+    if (Object.keys(pending).length === 0) return
+    var left = {}, any = false
+    for (var k in pending) {
+      if (!settings || settings[k] !== pending[k]) { left[k] = pending[k]; any = true }
+    }
+    pending = any ? left : ({})
+  }
+  Timer {
+    interval: 5000
+    running: Object.keys(root.pending).length > 0
+    onTriggered: root.pending = ({})
+  }
+
+  // Only this copy's entry changes, so two GameTime widgets can follow
+  // different teams. Its entry is found in the bar's layout by its settings
+  // (copies with identical settings by their order on the bar), then written
+  // with `omarchy bar set ... --section ... --index ...`, one key at a time.
+  property var lastPlace: null      // { section, index, json } of the last write
+  property var writes: []           // argv lists waiting to run
+  function setOptions(changes) {
+    var json = Model.entryJson(root.settings || {})
+    var at = Model.locateEntry(root.bar ? root.bar.layoutConfig : null, moduleName, json, siblingRank(json))
+    // Right after a write the bar's copy of the layout may still be the old one.
+    if (!at && lastPlace && lastPlace.json === json) at = lastPlace
+
+    var next = {}
+    for (var p in pending) next[p] = pending[p]
+    for (var c in changes) next[c] = changes[c]
+    pending = next
+
+    if (!at) {
+      console.warn("GameTime: couldn't find this widget on the bar; changing every GameTime widget")
+      var entry = { id: moduleName }
+      for (var k in root.settings) if (k !== "id") entry[k] = root.settings[k]
+      for (var c2 in changes) entry[c2] = changes[c2]
+      if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
+        root.bar.shell.updateEntryInline(moduleName, entry)
+      return
+    }
+
+    var after = {}
+    for (var k2 in root.settings) if (k2 !== "id") after[k2] = root.settings[k2]
+    var queue = writes.slice()
+    for (var key in changes) {
+      after[key] = changes[key]
+      queue.push(["omarchy-bar", "set", moduleName, key, JSON.stringify(changes[key]), "--json",
+                  "--section", at.section, "--index", String(at.index)])
+    }
+    lastPlace = { section: at.section, index: at.index, json: Model.entryJson(after) }
+    writes = queue
+    runWrites()
+  }
+
+  function runWrites() {
+    if (writer.running || writes.length === 0) return
+    writer.command = writes[0]
+    writes = writes.slice(1)
+    writer.running = true
+  }
+
+  Process {
+    id: writer
+    stderr: StdioCollector { id: writerErr; waitForEnd: true }
+    onExited: function(code) {
+      if (code !== 0) console.warn("GameTime: saving a setting failed: " + String(writerErr.text || "").trim())
+      root.runWrites()
+    }
+  }
+
+  // Where this copy stands among copies on the same bar with the same
+  // settings: 0 for the first, in drawing order.
+  function siblingRank(json) {
+    var all = root.bar && typeof root.bar.moduleWidgets === "function" ? root.bar.moduleWidgets(moduleName) : []
+    var mine = root.QsWindow.window
+    var same = all.filter(function(w) {
+      return w && w.QsWindow && w.QsWindow.window === mine && Model.entryJson(w.settings || {}) === json
+    })
+    if (same.indexOf(root) < 0) return 0
+    var vertical = root.bar && root.bar.vertical
+    function pos(w) { var p = w.mapToItem(null, 0, 0); return vertical ? p.y : p.x }
+    same.sort(function(a, b) { return pos(a) - pos(b) })
+    if (!vertical && Commons.I18n.rightToLeft) same.reverse()
+    return same.indexOf(root)
+  }
+
+  // --- notifications ----------------------------------------------------
+
+  // Looks at a fresh copy of the next game and sends whatever notice is due.
+  // When several copies follow the same team (or one per monitor), only the
+  // first of them sends.
+  function checkNotices(prev, game) {
+    if (!notifyOn || !info) return
+    var due = Model.dueNotice(prev, game, Date.now(), sent)
+    if (!due) return
+    var next = { start: sent.start, final: sent.final }
+    next[due] = game.id
+    sent = next
+    var copies = root.bar && typeof root.bar.moduleWidgets === "function" ? root.bar.moduleWidgets(moduleName) : [root]
+    for (var i = 0; i < copies.length; i++) {
+      var w = copies[i]
+      if (w && w.notifyOn && w.requestKey === requestKey) { if (w !== root) return; break }
+    }
+    var title = info.name + " " + matchup(game, true)
+    var body = due === "start"
+      ? strings.t("notify.start").arg(timeText(game.time))
+        + (game.broadcasts.length ? " · " + strings.t("popup.watch").arg(game.broadcasts.join(", ")) : "")
+      : strings.t("notify.final").arg(resultText(game))
+    var argv = ["omarchy-notification-send", "--app-name", "GameTime", "-g", glyph]
+    if (logoPath) argv = argv.concat(["--image", logoPath])
+    Util.execArgv(argv.concat([title, body]))
+  }
+
+  function fetchLogo() {
+    if (!notifyOn || !info || !info.logo || logoPath || logoProc.running) return
+    var file = Model.logoFile(cacheDir, league, team)
+    if (!file) return
+    logoProc.file = file
+    logoProc.key = requestKey
+    logoProc.command = ["curl", "-fsS", "--max-time", "10", "--max-filesize", "300000", "-A", "omarchy-gametime",
+                        "--create-dirs", "-o", file, info.logo]
+    logoProc.running = true
+  }
+
+  Process {
+    id: logoProc
+    property string file: ""
+    property string key: ""
+    onExited: function(code) {
+      if (code === 0 && key === root.requestKey) root.logoPath = file
+    }
+  }
+
+  onNotifyOnChanged: fetchLogo()
 
   // Each request remembers which league/team it was for; a reply for a team
   // that's no longer picked is dropped and the current one fetched instead.
@@ -170,7 +310,10 @@ BarWidget {
         var parsed = null
         try { parsed = Model.parseTeam(JSON.parse(String(text || ""))) } catch (e) { parsed = null }
         if (parsed) {
+          var prev = root.info ? root.info.next : null
           root.info = parsed
+          root.checkNotices(prev, parsed.next)
+          root.fetchLogo()
           root.failed = false
           root.updatedAt = Date.now()
         } else {
@@ -204,7 +347,7 @@ BarWidget {
   }
 
   onRequestKeyChanged: {
-    info = null; schedule = null; failed = false; updatedAt = 0; scheduleAt = 0
+    info = null; schedule = null; failed = false; updatedAt = 0; scheduleAt = 0; logoPath = ""
     syncConference()
     refresh()
     if (popupOpen) refreshSchedule()
@@ -543,11 +686,31 @@ BarWidget {
             }
           }
 
-          Label {
-            topPadding: Style.space(4)
-            font.pixelSize: Style.font.caption
-            opacity: 0.5
-            text: strings.t("settings.note")
+          Item {
+            width: parent.width
+            height: notifyText.implicitHeight + Style.space(16)
+            opacity: root.autoRefresh ? 1 : 0.4
+            Column {
+              id: notifyText
+              anchors.left: parent.left
+              anchors.right: notifySwitch.left
+              anchors.rightMargin: Style.space(12)
+              anchors.verticalCenter: parent.verticalCenter
+              Label { text: strings.t("settings.notify") }
+              Label {
+                text: strings.t(root.autoRefresh ? "settings.notify.description" : "settings.notify.needsChecks")
+                font.pixelSize: Style.font.caption
+                opacity: 0.6
+              }
+            }
+            ToggleSwitch {
+              id: notifySwitch
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              interactive: root.autoRefresh
+              checked: root.notifyOn
+              onToggled: root.setOption("notify", !root.notifyWanted)
+            }
           }
         }
       }
