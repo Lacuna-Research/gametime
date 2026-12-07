@@ -70,6 +70,19 @@ omarchy bar set lacuna.gametime team dal --section centerEnd --index 3
 The Settings tab saves through the same `omarchy bar set` command, aimed at
 its own entry in `shell.json`.
 
+## Removing it
+
+If you put more than one copy on the bar, drag the extra copies off first.
+Then:
+
+```bash
+omarchy plugin remove lacuna.gametime
+rm -r ~/.cache/omarchy-gametime
+```
+
+The first command takes the widget off the bar and deletes the plugin's
+folder; the second deletes the cached team logos.
+
 ## Notifications
 
 With **Notify me** on, GameTime sends a notification with the team's logo:
