@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "lacuna.gametime",
   "name": "GameTime",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "author": "Lacuna Research",
   "description": "When your team plays next, the live score during the game, and the last result, in the Omarchy bar: NFL, NBA, MLB, NHL, college football and men's college basketball. Checks ESPN's public schedule every 30 minutes, and every minute during a game; turn auto refresh off to check only on click.",
   "kinds": [

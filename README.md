@@ -93,6 +93,9 @@ With **Notify me** on, GameTime sends a notification with the team's logo:
 It finds out by checking in the background, so notifications need **Check in
 the background** on. When two copies follow the same team, only one notifies.
 Logos come from ESPN and are cached in `~/.cache/omarchy-gametime/logos/`.
+`fetch-logo.sh` downloads them: it refuses a cache folder that is a symlink,
+and saves only a PNG, renamed into place once it has fully arrived. When a
+logo can't be saved, the notification goes out without it.
 
 ## Opening Settings from a key or the menu
 
@@ -123,6 +126,7 @@ The parsing lives in `Model.js`, with tests:
 
 ```bash
 node tests/model.test.mjs
+node tests/fetch-logo.test.mjs
 ```
 
 GameTime follows the language picked under Setup > Region > Language, in all
